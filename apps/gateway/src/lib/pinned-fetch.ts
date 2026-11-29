@@ -55,6 +55,13 @@ export function pinnedAddress(hostname: string): PinnedAddress | undefined {
   return undefined;
 }
 
+/** Provider requests carry credentials in custom headers such as x-api-key.
+ * Refuse redirects instead of following them with those headers to another
+ * origin. Callers may not override this protection through RequestInit. */
+export function pinnedRequestOptions(init?: RequestInit): RequestInit & { redirect: "error" } {
+  return { ...init, redirect: "error" };
+}
+
 /**
  * Resolve + validate a hostname exactly once and cache the result.
  * Throws if any resolved address is private/reserved (DNS-rebind block) or
@@ -129,8 +136,8 @@ const sharedDispatcher = makePinnedDispatcher();
 /**
  * fetch() for gateway→provider traffic with DNS pinning + private-IP blocking.
  * Signature-compatible with global fetch for provider call sites.
- * Note: redirect chains are re-resolved per hop by the connector, and every
- * hop re-validates through the same lookup — no rebinding window.
+ * Redirects are rejected because a cross-origin hop could receive provider
+ * credentials in nonstandard authentication headers.
  */
 export async function pinnedFetch(input: string | URL, init?: RequestInit): Promise<Response> {
   const url = typeof input === "string" ? input : input.toString();
@@ -151,7 +158,8 @@ export async function pinnedFetch(input: string | URL, init?: RequestInit): Prom
     // Resolve + validate + pin BEFORE connecting; the connector reuses the pin.
     await resolveAndPin(parsed.hostname);
   }
-  const res = await undiciFetch(url, { ...init, dispatcher: sharedDispatcher } as Parameters<typeof undiciFetch>[1]);
+  const safeInit = pinnedRequestOptions(init);
+  const res = await undiciFetch(url, { ...safeInit, dispatcher: sharedDispatcher } as Parameters<typeof undiciFetch>[1]);
   // undici's Response type is structurally compatible with the global one
   // used by provider call sites (same spec); bridge the nominal types.
   return res as unknown as Response;

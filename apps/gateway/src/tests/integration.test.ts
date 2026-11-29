@@ -8,6 +8,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import { createApp } from "../app.js";
 import { providers } from "../providers/registry.js";
 import { config } from "../config.js";
+import { createVirtualKey, deleteVirtualKey } from "../lib/virtual-keys.js";
 
 const app = createApp();
 
@@ -140,6 +141,20 @@ describe("integration: full chat pipeline (auth → route → provider → norma
     const res = await app.request("/");
     expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
   });
+
+  it("CORS allows only the configured origin", async () => {
+    const originalOrigin = config.corsOrigin;
+    config.corsOrigin = "https://allowed.example";
+    try {
+      const scopedApp = createApp();
+      const allowed = await scopedApp.request("/", { headers: { Origin: "https://allowed.example" } });
+      const denied = await scopedApp.request("/", { headers: { Origin: "https://attacker.invalid" } });
+      expect(allowed.headers.get("Access-Control-Allow-Origin")).toBe("https://allowed.example");
+      expect(denied.headers.get("Access-Control-Allow-Origin")).toBeNull();
+    } finally {
+      config.corsOrigin = originalOrigin;
+    }
+  });
 });
 
 describe("integration: admin API with master key", () => {
@@ -150,6 +165,22 @@ describe("integration: admin API with master key", () => {
     expect(withAuth.status).toBe(200);
     const data = (await withAuth.json()) as { providers: string[]; count: number };
     expect(data.count).toBe(data.providers.length);
+  });
+
+  it("requires an admin key for upstream health probes and administrative reads", async () => {
+    const userKey = createVirtualKey({ name: `read-scope-${Date.now()}`, role: "user" });
+    const headers = { Authorization: `Bearer ${userKey.key}` };
+    try {
+      for (const route of ["/api/providers/health", "/api/models/health", "/api/keys", "/api/config", "/api/logs"]) {
+        const res = await app.request(route, { headers });
+        expect(res.status, route).toBe(403);
+      }
+      const metrics = await app.request("/metrics", { headers });
+      expect(metrics.status).toBe(config.prometheusEnabled ? 403 : 404);
+      expect((await app.request("/api/providers", { headers })).status).toBe(200);
+    } finally {
+      deleteVirtualKey(userKey.id);
+    }
   });
 
   it("virtual key lifecycle: create via /api/keys → use on /v1/models → delete", async () => {

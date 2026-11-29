@@ -214,12 +214,7 @@ export interface ApiModelsResponse {
 }
 
 export interface HealthResponse {
-  status?: string;
-  version?: string;
-  uptime?: number;
-  providers?: number;
-  tiers?: number;
-  timestamp?: string;
+  status: "ok";
 }
 
 export interface ReadyResponse {

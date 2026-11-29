@@ -42,6 +42,10 @@ const server: ServerType = serve(
   {
     fetch: app.fetch,
     port: config.port,
+    // Keep host installs loopback-only. The isolated Compose service opts in
+    // to bridge binding so its sibling web container can reach it; Compose
+    // publishes that port on host loopback only.
+    hostname: process.env.HOST?.trim() || "127.0.0.1",
   },
   (info) => {
     logger.info(`🚀 Gateway listening on http://localhost:${info.port}`);

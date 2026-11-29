@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 import { config } from "../config.js";
 import { logger } from "../middleware/logger.js";
 import { resolveDataPath } from "./paths.js";
@@ -31,6 +32,10 @@ const rpmWindows = new Map<string, Window>(); // key: provider or virtualKey
 const tpmWindows = new Map<string, Window>();
 const rpdWindows = new Map<string, Window>(); // 24h
 const tpdWindows = new Map<string, Window>();
+
+function keyFingerprint(key: string): string {
+  return crypto.createHash("sha256").update(key).digest("hex").slice(0, 16);
+}
 
 const QUOTA_STORE_PATH = resolveDataPath("quota-state.json");
 const isQuotaTestEnv = process.env.NODE_ENV === "test" || !!process.env.VITEST;
@@ -192,7 +197,7 @@ export function recordUsage(provider: string, key: string, tokens: number, model
   }
   // also track per-model prefix if enabled (light in-memory)
   if (model && config.perModelQuotaEnabled) {
-    const km = `${provider}:${model.slice(0,40)}:${key.slice(0,8)}`;
+    const km = `${provider}:${model.slice(0,40)}:${keyFingerprint(key)}`;
     if (countRequest && limits?.rpm) {
       let w = rpmWindows.get(km);
       if (!w || w.resetAt <= now) w = { count: 0, resetAt: now + 60000 };
@@ -231,7 +236,7 @@ function quotaDims(provider: string, keyPrefix: string, estimatedTokens: number,
 }
 
 async function commitUsageAsync(provider: string, key: string, tokens: number, model?: string): Promise<void> {
-  const dims = quotaDims(provider, key.slice(0, 8), tokens, true, model);
+  const dims = quotaDims(provider, keyFingerprint(key), tokens, true, model);
   if (dims.length === 0) return;
   // parallel fire — best-effort background, don't block
   await Promise.all(dims.map((d) => slidingCheck({ namespace: d.ns, limit: d.limit, tokens: d.tokens, incr: d.incr, windowMs: d.windowMs }).catch(() => null)));

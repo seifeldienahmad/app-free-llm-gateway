@@ -4,14 +4,12 @@ services:
     environment:
       POSTGRES_DB: gateway
       POSTGRES_USER: gateway
-      POSTGRES_PASSWORD: gateway
-    ports: ["5432:5432"]
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a random POSTGRES_PASSWORD in the Compose environment}
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U gateway"], interval: 5s, retries: 5 }
 
   redis:
     image: redis:7-alpine
-    ports: ["6379:6379"]
     command: redis-server --appendonly yes --save 60 1
     volumes: [redisdata:/data]
     healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, retries: 5 }
@@ -20,15 +18,19 @@ services:
     build:
       context: .
       dockerfile: apps/gateway/Dockerfile
-    ports: ["7373:7373"]
+    ports: ["127.0.0.1:7373:7373"]
     env_file: .env
     restart: unless-stopped
     environment:
       PORT: 7373
+      HOST: 0.0.0.0
       NODE_ENV: production
+      MASTER_KEY: ${MASTER_KEY:?Set a random production MASTER_KEY}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set a random production ENCRYPTION_KEY}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://127.0.0.1:3000}
       EXPOSE_BOOTSTRAP: ${EXPOSE_BOOTSTRAP:-0}
       # override DATABASE_URL to postgres when using compose
-      DATABASE_URL: postgres://gateway:gateway@postgres:5432/gateway
+      DATABASE_URL: postgres://gateway:${POSTGRES_PASSWORD}@postgres:5432/gateway
       REDIS_URL: redis://redis:6379
       SEMANTIC_CACHE_ENABLED: ${SEMANTIC_CACHE_ENABLED:-0}
       SEMANTIC_THRESHOLD: ${SEMANTIC_THRESHOLD:-0.92}
@@ -78,7 +80,7 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
-    ports: ["3000:80"]
+    ports: ["127.0.0.1:3000:80"]
     depends_on: [gateway]
 
 volumes:

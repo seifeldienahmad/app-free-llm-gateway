@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { clearPinCache, pinnedAddress, resolveAndPin, setPinnedLookup, pinnedFetch } from "./pinned-fetch.js";
+import { clearPinCache, pinnedAddress, resolveAndPin, setPinnedLookup, pinnedFetch, pinnedRequestOptions } from "./pinned-fetch.js";
 
 function fakeDns(map: Record<string, string[]>, calls: { count: number }) {
   return async (hostname: string) => {
@@ -81,6 +81,13 @@ describe("pinned-fetch (SSRF DNS pinning)", () => {
   it("propagates DNS failures with a clear reason", async () => {
     setPinnedLookup(fakeDns({}, { count: 0 }));
     await expect(resolveAndPin("nope.example")).rejects.toThrow(/DNS lookup failed/);
+  });
+
+  it("rejects provider redirects even when a caller requests follow", () => {
+    expect(pinnedRequestOptions({ redirect: "follow", headers: { "x-api-key": "secret" } })).toMatchObject({
+      redirect: "error",
+      headers: { "x-api-key": "secret" },
+    });
   });
 
   it("errors on empty DNS records", async () => {

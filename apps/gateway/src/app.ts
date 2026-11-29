@@ -169,7 +169,14 @@ export function createApp() {
     // = control plane bị user-key thao tác. Quy tắc: mọi mutation (non-GET)
     // + các GET nhạy cảm (config/keys/logs/quota) đều cần admin; /api/byok*
     // là dữ liệu per-vk nên tự kiểm ownership bên trong route.
-    const sensitiveReads = ["/api/config", "/api/keys", "/api/logs", "/api/quota"];
+    const sensitiveReads = [
+      "/api/config", "/api/keys", "/api/logs", "/api/quota",
+      // These reads can disclose operational state or actively probe every
+      // configured upstream provider using its stored credentials.
+      "/api/providers/health", "/api/models/health", "/api/sync",
+      "/api/verify", "/api/models/live", "/api/stats", "/api/analytics",
+      "/api/routing", "/api/alerts", "/api/cache",
+    ];
     const needsAdmin =
       (c.req.method !== "GET" && !c.req.path.startsWith("/api/byok")) ||
       sensitiveReads.some((p) => c.req.path === p || c.req.path.startsWith(p + "/"));

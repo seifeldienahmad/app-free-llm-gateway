@@ -37,6 +37,10 @@ export interface ProviderHealthRow {
   error?: string;
 }
 
+export function maskByokKeys(keys: readonly string[]): string[] {
+  return keys.map(() => "********");
+}
+
 function loadProvidersJson(): FreellmsProviderEntry[] {
   return readDataJson<FreellmsProviderEntry[]>("freellms-providers.json", []);
 }
@@ -58,8 +62,8 @@ apiRoute.get("/sync/status", async (c) => {
       liveModels: live ? { total: live.total || 0, providers: live.providers || 0, generated_at: live.generated_at || null } : null,
       hasRealKeyCount: Object.values(state?.providers || {}).filter((v) => (v as { hasKey: boolean }).hasKey).length,
     });
-  } catch (e) {
-    return c.json({ error: errMessage(e) }, 500);
+  } catch {
+    return c.json({ error: "Sync status is unavailable." }, 500);
   }
 });
 apiRoute.post("/sync/boot", async (c) => {
@@ -68,8 +72,8 @@ apiRoute.post("/sync/boot", async (c) => {
     const body = await c.req.json().catch(() => ({} as { force?: boolean }));
     const res = await runBootSync({ force: !!body.force, reason: body.force ? "manual_force" : "manual" });
     return c.json(res);
-  } catch (e) {
-    return c.json({ error: errMessage(e) }, 500);
+  } catch {
+    return c.json({ error: "Gateway synchronization failed." }, 500);
   }
 });
 
@@ -202,8 +206,8 @@ apiRoute.get("/providers/health", async (c) => {
           breaker: breakers[id]?.state || "closed",
           failures: breakers[id]?.failures || 0,
         });
-      } catch (e) {
-        results.push({ id, status: "error", keys: keys.length, latency_ms: Date.now() - start, error: errMessage(e), breaker: breakers[id]?.state || "closed" });
+      } catch {
+        results.push({ id, status: "error", keys: keys.length, latency_ms: Date.now() - start, error: "Provider health check failed", breaker: breakers[id]?.state || "closed" });
       }
     })
   );
@@ -902,8 +906,8 @@ apiRoute.get("/analytics", async (c) => {
     const cost = getCostBreakdown();
     const savings = await calculateSavings();
     return c.json({ interval, groupBy, analytics, cost, savings, generated_at: new Date().toISOString() });
-  } catch (e) {
-    return c.json({ interval, groupBy, error: errMessage(e) }, 500);
+  } catch {
+    return c.json({ interval, groupBy, error: "Analytics are unavailable." }, 500);
   }
 });
 
@@ -911,8 +915,8 @@ apiRoute.get("/cache/stats", async (c) => {
   try {
     const stats = await semanticCache.getStats();
     return c.json({ enabled: config.semanticCacheEnabled, ...stats });
-  } catch (e) {
-    return c.json({ enabled: config.semanticCacheEnabled, error: errMessage(e) }, 500);
+  } catch {
+    return c.json({ enabled: config.semanticCacheEnabled, error: "Cache statistics are unavailable." }, 500);
   }
 });
 
@@ -920,8 +924,8 @@ apiRoute.delete("/cache", async (c) => {
   try {
     await semanticCache.clear();
     return c.json({ cleared: true });
-  } catch (e) {
-    return c.json({ error: errMessage(e) }, 500);
+  } catch {
+    return c.json({ error: "Cache operation failed." }, 500);
   }
 });
 
@@ -935,8 +939,8 @@ apiRoute.post("/compression/preview", async (c) => {
     const { compressMessages } = await import("../lib/compression.js");
     const result = compressMessages(messages, body.maxTokens ? { maxTokens: body.maxTokens } : undefined);
     return c.json({ original: messages.length, compressed: result.messages.length, ratio: result.ratio, savedTokens: result.savedTokens, summarized: result.summarized, summaryVia: result.summaryVia, droppedMessages: result.droppedMessages, preview: result.messages.slice(0, 3) });
-  } catch (e) {
-    return c.json({ error: errMessage(e) }, 500);
+  } catch {
+    return c.json({ error: "Compression preview failed." }, 500);
   }
 });
 
@@ -963,7 +967,7 @@ apiRoute.get("/byok", (c) => {
   if (vk && vk.role !== "admin" && vk.id !== vkId) return c.json({ error: "forbidden" }, 403);
   const data = getByokForVk(vkId);
   // mask keys
-  const masked = Object.fromEntries(Object.entries(data).map(([p, keys])=> [p, keys.map((k)=> k.slice(0,8)+"***")]));
+  const masked = Object.fromEntries(Object.entries(data).map(([p, keys]) => [p, maskByokKeys(keys)]));
   return c.json({ vkId, providers: masked, count: Object.keys(data).length });
 });
 
@@ -1012,7 +1016,7 @@ apiRoute.post("/alerts/test", async (c) => {
     const stats = getRequestStats();
     const res = await fetch(config.alertWebhookUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: `Gateway alert test: errorRate ${(stats.errorRate*100).toFixed(1)}%`, stats, at: new Date().toISOString() }) });
     return c.json({ sent: res.ok, status: res.status });
-  } catch (e) { return c.json({ error: errMessage(e) }, 500); }
+  } catch { return c.json({ error: "Alert webhook request failed." }, 500); }
 });
 
 // ---- P8: Quota per-model ----

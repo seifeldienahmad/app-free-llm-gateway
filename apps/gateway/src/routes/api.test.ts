@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { apiRoute } from "./api.js";
+import { apiRoute, maskByokKeys } from "./api.js";
 import { providerIds } from "../providers/registry.js";
 import { resJson } from "../lib/types.js";
 import { hasRealKey, isPublicProvider } from "../lib/provider-keys.js";
@@ -133,6 +133,12 @@ describe("api /providers", () => {
   it("page beyond range clamps to last page", async () => {
     const data = await resJson<ApiProvidersResponse>(await apiRoute.request("/providers?page=99"));
     expect(data.pagination.page).toBe(data.pagination.total_pages);
+  });
+});
+
+describe("BYOK secret masking", () => {
+  it("does not expose a provider credential prefix", () => {
+    expect(maskByokKeys(["sk-live-provider-secret"])).toEqual(["********"]);
   });
 });
 

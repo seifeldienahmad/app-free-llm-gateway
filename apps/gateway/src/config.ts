@@ -37,19 +37,84 @@ try {
   dotenv.config();
 }
 
-function isPlaceholderMaster(v: string | undefined): boolean {
-  if (!v) return true;
-  return v.includes("change-me") || v === "fgk-master-dev-key" || v.trim().length < 16;
+export function isValidMasterKey(v: string | undefined): boolean {
+  return typeof v === "string"
+    && /^fgk-master-[0-9a-f]{32}$/i.test(v)
+    && !isObviouslyWeakHex(v.slice("fgk-master-".length));
 }
-function isPlaceholderEncryption(v: string | undefined): boolean {
-  if (!v) return true;
-  const hex = v.replace(/[^0-9a-f]/gi, "");
-  return hex.length < 64 || v.includes("0123456789abcdef0123456789abcdef");
+export function isValidEncryptionKey(v: string | undefined): boolean {
+  return typeof v === "string"
+    && /^[0-9a-f]{64}$/i.test(v)
+    && !isObviouslyWeakHex(v);
 }
+function isObviouslyWeakHex(v: string): boolean {
+  if (/^([0-9a-f])\1+$/i.test(v)) return true;
+  const normalized = v.toLowerCase();
+  const placeholders = [
+    "0123456789abcdef".repeat(4),
+    "abcdef0123456789".repeat(4),
+    "fedcba9876543210".repeat(4),
+  ];
+  return placeholders.includes(normalized)
+    || normalized === "0".repeat(normalized.length);
+}
+function isPlaceholderMaster(v: string | undefined): boolean { return !isValidMasterKey(v); }
+function isPlaceholderEncryption(v: string | undefined): boolean { return !isValidEncryptionKey(v); }
+
+export function validateSecretConfiguration(
+  masterKey: string | undefined,
+  encryptionKey: string | undefined,
+  nodeEnv: string | undefined,
+): void {
+  if (nodeEnv !== "production") return;
+  if (!isValidMasterKey(masterKey)) {
+    throw new Error("MASTER_KEY must be a generated fgk-master key with 128 bits of hex entropy in production.");
+  }
+  if (!isValidEncryptionKey(encryptionKey)) {
+    throw new Error("ENCRYPTION_KEY must be exactly 64 hexadecimal characters in production.");
+  }
+}
+
+export function writePrivateAtomic(target: string, contents: string, restrictDirectory = true): void {
+  const dir = path.dirname(target);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (restrictDirectory && process.platform !== "win32") fs.chmodSync(dir, 0o700);
+  try {
+    if (fs.lstatSync(target).isSymbolicLink()) throw new Error("Refusing to replace a symlinked secret file.");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  const temp = path.join(dir, `.${path.basename(target)}.${process.pid}.${crypto.randomBytes(8).toString("hex")}.tmp`);
+  const fd = fs.openSync(temp, "wx", 0o600);
+  try {
+    fs.writeFileSync(fd, contents, "utf8");
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  try {
+    fs.renameSync(temp, target);
+    if (process.platform !== "win32") fs.chmodSync(target, 0o600);
+  } catch (error) {
+    try { fs.unlinkSync(temp); } catch { /* keep original failure */ }
+    throw error;
+  }
+}
+
+export function gatewayKeyPersistencePath(loadedEnvPath: string | null, dataDir?: string): string {
+  const configuredDir = dataDir?.trim();
+  if (configuredDir) return path.join(path.resolve(configuredDir), ".gateway-keys.json");
+  if (loadedEnvPath) return loadedEnvPath;
+  return path.resolve("data/.gateway-keys.json");
+}
+
 function tryLoadPersistedFallback(): void {
   // If .env missing (Docker without env_file), reuse keys from data/.gateway-keys.json
   if (!isPlaceholderMaster(process.env.MASTER_KEY) && !isPlaceholderEncryption(process.env.ENCRYPTION_KEY)) return;
   const candidates = [
+    process.env.GHOST0_GATEWAY_DATA_DIR?.trim()
+      ? path.join(path.resolve(process.env.GHOST0_GATEWAY_DATA_DIR.trim()), ".gateway-keys.json")
+      : "",
     path.resolve("data/.gateway-keys.json"),
     path.resolve(path.join(process.cwd(), "data/.gateway-keys.json")),
     path.resolve("/app/data/.gateway-keys.json"),
@@ -60,14 +125,23 @@ function tryLoadPersistedFallback(): void {
     candidates.unshift(path.resolve(path.join(__dirname, "../../../data/.gateway-keys.json")));
     candidates.unshift(path.resolve(path.join(__dirname, "../../data/.gateway-keys.json")));
   } catch { /* ignore: __dirname unavailable */ }
+  const ghost0DataDir = process.env.GHOST0_GATEWAY_DATA_DIR?.trim();
+  if (ghost0DataDir) {
+    const preferred = path.join(path.resolve(ghost0DataDir), ".gateway-keys.json");
+    const existingIndex = candidates.indexOf(preferred);
+    if (existingIndex >= 0) candidates.splice(existingIndex, 1);
+    candidates.unshift(preferred);
+  }
   for (const p of candidates) {
+    if (!p) continue;
     try {
-      if (fs.existsSync(p)) {
-        const j = JSON.parse(fs.readFileSync(p, "utf-8"));
-        if (isPlaceholderMaster(process.env.MASTER_KEY) && j.MASTER_KEY) process.env.MASTER_KEY = j.MASTER_KEY;
-        if (isPlaceholderEncryption(process.env.ENCRYPTION_KEY) && j.ENCRYPTION_KEY) process.env.ENCRYPTION_KEY = j.ENCRYPTION_KEY;
+      if (fs.existsSync(p) && !fs.lstatSync(p).isSymbolicLink()) {
+        const j = JSON.parse(fs.readFileSync(p, "utf-8")) as Record<string, unknown>;
+        if (isPlaceholderMaster(process.env.MASTER_KEY) && isValidMasterKey(j.MASTER_KEY as string)) process.env.MASTER_KEY = j.MASTER_KEY as string;
+        if (isPlaceholderEncryption(process.env.ENCRYPTION_KEY) && isValidEncryptionKey(j.ENCRYPTION_KEY as string)) process.env.ENCRYPTION_KEY = j.ENCRYPTION_KEY as string;
         if (!isPlaceholderMaster(process.env.MASTER_KEY) || !isPlaceholderEncryption(process.env.ENCRYPTION_KEY)) {
-          console.warn(`[config] Restored keys from ${p}`);
+          if (process.platform !== "win32") fs.chmodSync(p, 0o600);
+          console.warn("[config] Restored persisted Gateway key material.");
           break;
         }
       }
@@ -75,22 +149,21 @@ function tryLoadPersistedFallback(): void {
   }
 }
 function ensureKeysAutoGenerated() {
+  validateSecretConfiguration(process.env.MASTER_KEY, process.env.ENCRYPTION_KEY, process.env.NODE_ENV);
   let changed = false;
   if (isPlaceholderMaster(process.env.MASTER_KEY)) {
     const gen = `fgk-master-${crypto.randomBytes(16).toString("hex")}`;
     process.env.MASTER_KEY = gen;
     changed = true;
-    // Never log full key — even dev logs can leak via Docker/CI. Show prefix only.
-    // Full value is persisted to .env / data/.gateway-keys.json for the operator.
-    console.warn(`[config] Auto-generated MASTER_KEY=${gen.slice(0, 14)}... (redacted, see .env or data/.gateway-keys.json)`);
+    console.warn("[config] Generated a cryptographically random MASTER_KEY.");
   }
   if (isPlaceholderEncryption(process.env.ENCRYPTION_KEY)) {
     const gen = crypto.randomBytes(32).toString("hex");
     process.env.ENCRYPTION_KEY = gen;
     changed = true;
-    console.warn(`[config] Auto-generated ENCRYPTION_KEY=${gen.slice(0, 8)}... (no valid .env value found)`);
+    console.warn("[config] Generated a cryptographically random ENCRYPTION_KEY.");
   }
-  if (changed && loadedEnvPath) {
+  if (changed && loadedEnvPath && !process.env.GHOST0_GATEWAY_DATA_DIR?.trim()) {
     try {
       let content = fs.readFileSync(loadedEnvPath, "utf-8");
       if (process.env.MASTER_KEY) {
@@ -101,31 +174,20 @@ function ensureKeysAutoGenerated() {
         if (content.includes("ENCRYPTION_KEY=")) content = content.replace(/^ENCRYPTION_KEY=.*$/m, `ENCRYPTION_KEY=${process.env.ENCRYPTION_KEY}`);
         else content += `\nENCRYPTION_KEY=${process.env.ENCRYPTION_KEY}\n`;
       }
-      fs.writeFileSync(loadedEnvPath, content);
-      // Master/encryption keys are written in plaintext — restrict to owner (POSIX only).
-      try {
-        if (process.platform !== "win32") fs.chmodSync(loadedEnvPath, 0o600);
-      } catch { /* ignore: chmod unsupported on this FS */ }
-      console.warn(`[config] Persisted auto-generated keys to ${loadedEnvPath}`);
-    } catch (e) {
-      console.warn(`[config] Could not persist auto-generated keys to ${loadedEnvPath}:`, (e as Error).message);
+      writePrivateAtomic(loadedEnvPath, content, false);
+      console.warn("[config] Persisted generated Gateway keys to the environment file.");
+    } catch {
+      throw new Error("Could not persist generated Gateway keys to the environment file.");
     }
   } else if (changed) {
     // No .env file found (e.g. Docker without env_file) — persist to data dir for next restart
     try {
-      const dataDir = loadedEnvPath ? path.dirname(loadedEnvPath) : path.resolve("data");
-      const persistPath = path.join(dataDir, ".gateway-keys.json");
-      // also try /app/data
-      const candidates = [persistPath, "/app/data/.gateway-keys.json", path.resolve(process.cwd(), "data/.gateway-keys.json")];
-      const target = candidates[0];
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, JSON.stringify({ MASTER_KEY: process.env.MASTER_KEY, ENCRYPTION_KEY: process.env.ENCRYPTION_KEY }, null, 2));
-      // Same as .env: plaintext master key on disk — restrict to owner (POSIX only).
-      try {
-        if (process.platform !== "win32") fs.chmodSync(target, 0o600);
-      } catch { /* ignore: chmod unsupported on this FS */ }
-      console.warn(`[config] Persisted auto-generated keys to ${target} (fallback, no .env found)`);
-    } catch { /* ignore: fallback persist failed */ }
+      const target = gatewayKeyPersistencePath(loadedEnvPath, process.env.GHOST0_GATEWAY_DATA_DIR);
+      writePrivateAtomic(target, JSON.stringify({ MASTER_KEY: process.env.MASTER_KEY, ENCRYPTION_KEY: process.env.ENCRYPTION_KEY }, null, 2) + "\n");
+      console.warn("[config] Persisted generated Gateway keys to the configured data directory.");
+    } catch {
+      throw new Error("Could not persist generated Gateway keys to the configured data directory.");
+    }
   }
 }
 tryLoadPersistedFallback();
@@ -221,12 +283,27 @@ function parseBoolEnv(v: string | undefined): boolean {
  * the gateway (including admin /api/* responses) to any website. Dev keeps "*"
  * for DX. Exported for testing.
  */
-export function resolveCorsOrigin(origin: string | undefined, nodeEnv: string | undefined): string {
+export function resolveCorsOrigin(
+  origin: string | undefined,
+  nodeEnv: string | undefined,
+  exposeBootstrap: string | undefined = process.env.EXPOSE_BOOTSTRAP,
+): string {
   const resolved = origin || "*";
-  if (resolved === "*" && (nodeEnv || "development") === "production") {
+  const bootstrapEnabled = /^(1|true|yes|on)$/i.test(exposeBootstrap?.trim() || "");
+  if (resolved === "*" && ((nodeEnv || "development") === "production" || bootstrapEnabled)) {
     throw new Error(
-      "[config] CORS_ORIGIN=* is not allowed in production — set CORS_ORIGIN to your explicit frontend origin(s), e.g. CORS_ORIGIN=https://yourdomain.com",
+      "[config] CORS_ORIGIN=* is not allowed in production or when bootstrap key exposure is enabled; set an explicit frontend origin.",
     );
+  }
+  if (resolved !== "*") {
+    try {
+      const parsed = new URL(resolved);
+      if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.origin !== resolved || parsed.username || parsed.password) {
+        throw new Error("invalid origin");
+      }
+    } catch {
+      throw new Error("[config] CORS_ORIGIN must be a single valid http(s) origin without a path, credentials, query, or fragment.");
+    }
   }
   return resolved;
 }
@@ -236,11 +313,11 @@ export const config = {
   nodeEnv: process.env.NODE_ENV || "development",
   appVersion: APP_VERSION,
   logLevel: process.env.LOG_LEVEL || "info",
-  corsOrigin: resolveCorsOrigin(process.env.CORS_ORIGIN, process.env.NODE_ENV),
+  corsOrigin: resolveCorsOrigin(process.env.CORS_ORIGIN, process.env.NODE_ENV, process.env.EXPOSE_BOOTSTRAP),
   databaseUrl: process.env.DATABASE_URL || "file:./data.db",
   redisUrl: process.env.REDIS_URL || "",
-  masterKey: process.env.MASTER_KEY || "fgk-master-dev-key",
-  encryptionKey: process.env.ENCRYPTION_KEY || "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  masterKey: process.env.MASTER_KEY!,
+  encryptionKey: process.env.ENCRYPTION_KEY!,
   defaultModel: process.env.DEFAULT_MODEL || "auto",
   fallbackTiers: parseTiers(),
   circuitBreakerThreshold: parseInt(process.env.CIRCUIT_BREAKER_THRESHOLD || "8", 10),

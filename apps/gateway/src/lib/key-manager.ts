@@ -83,7 +83,7 @@ export function markRateLimited(providerId: string, key: string, retryAfterMs: n
   if (s) {
     s.cooldownUntil = Date.now() + retryAfterMs;
     s.failCount++;
-    logger.warn({ provider: providerId, keyPrefix: key.slice(0, 8) + "...", retryAfterMs }, "key rate limited, cooldown");
+    logger.warn({ provider: providerId, retryAfterMs }, "provider key rate limited; entering cooldown");
   }
 }
 
@@ -98,7 +98,6 @@ export function getKeyStats(providerId: string) {
   const canonical = resolveProviderId(providerId);
   ensure(canonical);
   return (keyStates.get(canonical) || keyStates.get(providerId)!).map((s) => ({
-    prefix: s.key.slice(0, 8) + "...",
     failCount: s.failCount,
     cooldownUntil: s.cooldownUntil,
     available: s.cooldownUntil <= Date.now(),
