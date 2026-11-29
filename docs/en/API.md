@@ -303,8 +303,13 @@ Upstream `tool_use` blocks are preserved as OpenAI `tool_calls` when the upstrea
 No auth required; returns gateway status and provider pool.
 
 ```json
-{ "status":"ok", "providers":41, "tiers":[["nvidia-nim","groq",...]], "uptime":123 }
+{ "status":"ok" }
 ```
+
+Use `/health` or `/health/ready` for liveness/readiness probes. Operational
+provider, fallback-tier, uptime, and version details are not public on this
+endpoint; administrative provider and routing details require `/api/*`
+authentication.
 
 ### Admin API (`/api/*`, requires `MASTER_KEY` or `admin` role — except bootstrap)
 

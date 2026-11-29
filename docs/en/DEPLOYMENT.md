@@ -45,7 +45,7 @@ docker compose logs -f gateway  # check Auto-generated MASTER_KEY=fgk-master-...
 grep MASTER_KEY .env  # single key for /v1/* + /api/*
 ```
 
-Health check: `curl http://localhost:7373/v1/health` → `providers:41`, `tiers` 4-tier freellms  
+Health check: `curl http://localhost:7373/v1/health` → `{ "status": "ok" }`
 Verify check: `curl http://localhost:7373/api/verify/summary -H "Authorization: Bearer $MASTER_KEY"`  
 Live sync: `curl http://localhost:7373/api/models/live -H "Authorization: Bearer $MASTER_KEY"` (2185 total) + `curl -X POST http://localhost:7373/api/models/live/sync -H "Authorization: Bearer $MASTER_KEY" -d '{"freeOnly":true}'`  
 Live models: `curl "http://localhost:7373/v1/models?hasKey=1" -H "Authorization: Bearer $MASTER_KEY"` → 2190 total  

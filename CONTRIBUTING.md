@@ -5,7 +5,7 @@ Thanks for your interest in contributing to `app-auto-llm-free`!
 ## Process
 
 1. Fork the repo, create a branch `feat/<feature-name>` or `fix/<bug-name>`.
-2. Setup: `npm install && cp .env.example .env` — requires **Node >= 22** (`node -v`) + npm >= 10 — add at least 1 provider key for live testing.
+2. Setup: `npm install && cp .env.example .env` — requires **Node >= 22.19.0** (`node -v`) + npm >= 10 — add at least 1 provider key for live testing.
 3. Code + local testing:
 
 ```bash

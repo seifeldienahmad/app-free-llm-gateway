@@ -108,7 +108,7 @@ See [docs/en/ARCHITECTURE.md](docs/en/ARCHITECTURE.md)
 ## 🚀 Quick Start — new users see **[GETTING_STARTED.md](docs/en/GETTING_STARTED.md) 5 min** (from 0 to first API call)
 
 ### Requirements
-- Node >= 22 (`node -v`) + npm >= 10 (`npm -v`)
+- Node >= 22.19.0 (`node -v`) + npm >= 10 (`npm -v`; required by `undici@8.12.3`)
 - Docker (recommended) or Redis + Postgres/SQLite
 
 ### 1. Clone & install

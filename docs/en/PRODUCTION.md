@@ -8,7 +8,7 @@ Hướng dẫn vận hành production: migration SQLite → Postgres, monitoring
 
 | Item | Yêu cầu |
 |------|---------|
-| Node >= 22 hoặc Docker | `node -v` / `docker version` |
+| Node >= 22.19.0 hoặc Docker | `node -v` / `docker version` |
 | Postgres 16+ | SQLite chỉ dành cho dev |
 | Redis 7+ | Bắt buộc cho quota/breaker/semantic cache |
 | `MASTER_KEY` / `ENCRYPTION_KEY` | Set thủ công (không dùng auto-generate trong prod) |
@@ -64,7 +64,7 @@ Gateway expose 3 probe endpoints (không cần auth):
 |----------|----------|----------|
 | `GET /health` | Liveness — process sống | Docker/K8s livenessProbe, LB |
 | `GET /health/ready` | Readiness — có thể nhận request | LB, K8s readinessProbe |
-| `GET /v1/health` | Chi tiết — version, providers, tiers | Dashboard, monitoring |
+| `GET /v1/health` | Public liveness — `{ "status": "ok" }` | Dashboard, monitoring |
 
 Docker Compose đã có healthcheck (xem `docker-compose.yml`). Cho K8s:
 

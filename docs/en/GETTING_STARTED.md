@@ -6,7 +6,7 @@
 
 ## 1. What Do You Need?
 
-- **Docker Desktop** (recommended) **or** Node >= 22 (`node -v`) + npm >= 10 (`npm -v`)
+- **Docker Desktop** (recommended) **or** Node >= 22.19.0 (`node -v`) + npm >= 10 (`npm -v`)
 - **No manual key generation:** `MASTER_KEY` (single API key for `/v1/*` + `/api/*`) and `ENCRYPTION_KEY` (internal AES-256-GCM) are **auto-generated** on first boot if missing/placeholder and persisted to `.env` (or `data/.gateway-keys.json` when running Docker without `.env`) — check `docker compose logs gateway | grep MASTER_KEY`.
 - **Provider keys are optional:** you can leave them empty and still run `pollinations` (20b) via `auto`. With real keys you get live models via `?hasKey=1` (live sync 882 free).
 - **Docs:** Root `README.md` default English, `README.vi.md` Vietnamese; you are in `docs/en/` (English banner). UI has `VI/EN` selector in header (persists `localStorage lang`) — `lib/i18n.tsx:1`.

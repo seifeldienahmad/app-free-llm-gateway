@@ -44,9 +44,8 @@ describe("integration: public endpoints (no auth)", () => {
   it("GET /v1/health works without auth", async () => {
     const res = await app.request("/v1/health");
     expect(res.status).toBe(200);
-    const data = (await res.json()) as { status: string; providers: number };
-    expect(data.status).toBe("ok");
-    expect(data.providers).toBeGreaterThan(40);
+    const data = (await res.json()) as { status: string };
+    expect(data).toEqual({ status: "ok" });
   });
 
   it("GET /health + /health/ready are LB probes without auth", async () => {

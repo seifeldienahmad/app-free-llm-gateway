@@ -3,7 +3,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { gatewayKeyPersistencePath, resolveCorsOrigin, validateSecretConfiguration, writePrivateAtomic } from "./config.js";
+import {
+  gatewayKeyPersistencePath,
+  isValidEncryptionKey,
+  isValidMasterKey,
+  resolveCorsOrigin,
+  validateSecretConfiguration,
+  writePrivateAtomic,
+} from "./config.js";
 
 /**
  * CORS_ORIGIN fail-fast: production + "*" must throw; wildcard stays allowed
@@ -44,8 +51,21 @@ describe("config resolveCorsOrigin", () => {
 });
 
 describe("Gateway secret configuration and persistence", () => {
-  const master = `fgk-master-${"a".repeat(32)}`;
-  const encryption = "b".repeat(64);
+  const master = "fgk-master-c1d2e3f4a5b6c7d8e9f00123456789ab";
+  const encryption = "c1d2e3f4a5b6c7d8".repeat(4);
+
+  it("rejects repeated, predictable, and placeholder key values", () => {
+    expect(isValidMasterKey("fgk-master-" + "a".repeat(32))).toBe(false);
+    expect(isValidMasterKey("fgk-master-" + "0123456789abcdef0123456789abcdef")).toBe(false);
+    expect(isValidMasterKey("fgk-master-change-me")).toBe(false);
+    expect(isValidEncryptionKey("b".repeat(64))).toBe(false);
+    expect(isValidEncryptionKey("0123456789abcdef".repeat(4))).toBe(false);
+  });
+
+  it("accepts random-shaped existing keys without claiming entropy proof", () => {
+    expect(isValidMasterKey("fgk-master-" + "c1d2e3f4a5b6c7d8e9f00123456789ab")).toBe(true);
+    expect(isValidEncryptionKey("c1d2e3f4a5b6c7d8".repeat(4))).toBe(true);
+  });
 
   it("fails closed for missing, placeholder, and malformed production secrets", () => {
     expect(() => validateSecretConfiguration(undefined, encryption, "production")).toThrow(/MASTER_KEY/);

@@ -51,6 +51,9 @@ function isObviouslyWeakHex(v: string): boolean {
   if (/^([0-9a-f])\1+$/i.test(v)) return true;
   const normalized = v.toLowerCase();
   const placeholders = [
+    "0123456789abcdef0123456789abcdef",
+    "abcdef0123456789abcdef0123456789",
+    "fedcba9876543210fedcba9876543210",
     "0123456789abcdef".repeat(4),
     "abcdef0123456789".repeat(4),
     "fedcba9876543210".repeat(4),
@@ -68,7 +71,7 @@ export function validateSecretConfiguration(
 ): void {
   if (nodeEnv !== "production") return;
   if (!isValidMasterKey(masterKey)) {
-    throw new Error("MASTER_KEY must be a generated fgk-master key with 128 bits of hex entropy in production.");
+    throw new Error("MASTER_KEY must be a well-formed fgk-master key with 32 hexadecimal characters in production.");
   }
   if (!isValidEncryptionKey(encryptionKey)) {
     throw new Error("ENCRYPTION_KEY must be exactly 64 hexadecimal characters in production.");

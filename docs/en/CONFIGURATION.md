@@ -254,7 +254,7 @@ export default defineConfig({
 });
 ```
 
-Migrate (Node >= 22, npm):
+Migrate (Node >= 22.19.0, npm):
 
 ```bash
 npm run db:generate
